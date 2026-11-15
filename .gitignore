@@ -1,0 +1,14 @@
+DerivedData/
+.build*/
+.gradle/
+**/build/
+**/local.properties
+**/xcuserdata/
+.env*
+*.p12
+*.mobileprovision
+*.keystore
+*.jks
+.DS_Store
+Evidence/
+QA/
