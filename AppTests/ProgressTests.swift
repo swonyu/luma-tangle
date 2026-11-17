@@ -1,5 +1,10 @@
 import XCTest
+#if SWIFT_PACKAGE
+import GameCore
+@testable import GameSession
+#else
 @testable import LumenWeave
+#endif
 
 @MainActor
 final class ProgressTests: XCTestCase {
@@ -138,6 +143,23 @@ final class ProgressTests: XCTestCase {
         XCTAssertEqual(restored.saved.completed.count, 36)
     }
 
+    func testNoOpTurnsDoNotCreateMovesHistoryHintsOrSaveWrites() {
+        let defaults = storage()
+        let game = GameModel(defaults: defaults)
+        game.open(5)
+        let cell = game.level.cell(at: game.level.tiles.firstIndex(where: \.isRotatable)!)
+        let rotations = game.session.rotations
+        let persisted = defaults.data(forKey: "LumaTangle.save.v1")
+        for steps in [0, 4, -4, Int.min] { game.turn(cell, steps: steps, hint: true) }
+        XCTAssertEqual(game.session.rotations, rotations)
+        XCTAssertEqual(game.session.moves, 0)
+        XCTAssertEqual(game.session.hints, 0)
+        XCTAssertTrue(game.session.history.isEmpty)
+        XCTAssertNil(game.message)
+        XCTAssertNil(game.highlighted)
+        XCTAssertEqual(defaults.data(forKey: "LumaTangle.save.v1"), persisted)
+    }
+
     func testMaximumSavedCountersCannotCrashTurnOrHint() throws {
         let defaults = storage()
         var saved = SavedGame()
@@ -189,6 +211,84 @@ final class ProgressTests: XCTestCase {
         restored.resetProgress()
         XCTAssertFalse(GameModel(defaults: defaults).recoveredSave)
         XCTAssertNil(defaults.data(forKey: "LumaTangle.unreadableSave"))
+    }
+
+    func testRepeatedSaveCorruptionKeepsTheFirstRecoveryOriginal() {
+        let defaults = storage()
+        let first = Data("first damaged save".utf8)
+        let second = Data("later damaged save".utf8)
+        defaults.set(first, forKey: "LumaTangle.save.v1")
+        let firstRecovery = GameModel(defaults: defaults)
+        firstRecovery.open(5)
+        defaults.set(second, forKey: "LumaTangle.save.v1")
+        let secondRecovery = GameModel(defaults: defaults)
+        XCTAssertTrue(secondRecovery.recoveredSave)
+        XCTAssertEqual(defaults.data(forKey: "LumaTangle.unreadableSave"), first)
+        XCTAssertEqual(defaults.array(forKey: "LumaTangle.unreadableSaveCopies") as? [Data], [second])
+        secondRecovery.open(1)
+        XCTAssertEqual(defaults.data(forKey: "LumaTangle.unreadableSave"), first)
+        defaults.set(second, forKey: "LumaTangle.save.v1")
+        let repeated = GameModel(defaults: defaults)
+        XCTAssertFalse(repeated.recoveryWriteBlocked)
+        XCTAssertEqual(defaults.array(forKey: "LumaTangle.unreadableSaveCopies") as? [Data], [second])
+        repeated.resetProgress()
+        XCTAssertNil(defaults.data(forKey: "LumaTangle.unreadableSave"))
+        XCTAssertNil(defaults.array(forKey: "LumaTangle.unreadableSaveCopies"))
+    }
+
+    func testFullRecoveryArchiveProtectsPendingOriginalUntilExplicitReset() {
+        let defaults = storage()
+        let first = Data("original zero".utf8)
+        let copies = (1..<GameModel.recoveryArchiveLimit).map { Data("original \($0)".utf8) }
+        let pending = Data("the new original must not be lost".utf8)
+        defaults.set(first, forKey: "LumaTangle.unreadableSave")
+        defaults.set(copies, forKey: "LumaTangle.unreadableSaveCopies")
+        defaults.set(pending, forKey: "LumaTangle.save.v1")
+        let game = GameModel(defaults: defaults)
+        XCTAssertTrue(game.recoveryWriteBlocked)
+        game.open(5)
+        game.hint()
+        game.setHaptics(false)
+        game.persist()
+        XCTAssertEqual(defaults.data(forKey: "LumaTangle.save.v1"), pending)
+        XCTAssertEqual(defaults.data(forKey: "LumaTangle.unreadableSave"), first)
+        XCTAssertEqual(defaults.array(forKey: "LumaTangle.unreadableSaveCopies") as? [Data], copies)
+        XCTAssertTrue(GameModel(defaults: defaults).recoveryWriteBlocked)
+        game.resetProgress()
+        XCTAssertFalse(game.recoveryWriteBlocked)
+        XCTAssertFalse(game.recoveredSave)
+        XCTAssertNotEqual(defaults.data(forKey: "LumaTangle.save.v1"), pending)
+        XCTAssertNil(defaults.data(forKey: "LumaTangle.unreadableSave"))
+        XCTAssertNil(defaults.array(forKey: "LumaTangle.unreadableSaveCopies"))
+        XCTAssertFalse(GameModel(defaults: defaults).recoveryWriteBlocked)
+    }
+
+    func testInvalidRecoveryMetadataCannotAuthorizeReplacingUnreadableSave() {
+        let defaults = storage()
+        let pending = Data("unreadable current".utf8)
+        defaults.set("unexpected archive metadata", forKey: "LumaTangle.unreadableSaveCopies")
+        defaults.set(pending, forKey: "LumaTangle.save.v1")
+        let game = GameModel(defaults: defaults)
+        XCTAssertTrue(game.recoveryWriteBlocked)
+        game.persist()
+        XCTAssertEqual(defaults.data(forKey: "LumaTangle.save.v1"), pending)
+        XCTAssertEqual(defaults.string(forKey: "LumaTangle.unreadableSaveCopies"), "unexpected archive metadata")
+    }
+
+    func testContinueAfterFinalPuzzleFindsEarlierUnfinishedLevel() {
+        let game = GameModel(defaults: storage())
+        game.open(36)
+        for _ in 0..<game.level.tiles.count where !game.trace.isSolved { game.hint() }
+        XCTAssertTrue(game.trace.isSolved)
+        XCTAssertEqual(game.continuationLevelID, 1)
+        for level in game.levels {
+            game.open(level.id)
+            for _ in 0..<level.tiles.count where !game.trace.isSolved { game.hint() }
+            XCTAssertTrue(game.trace.isSolved)
+        }
+        XCTAssertNil(game.continuationLevelID)
+        game.restart()
+        XCTAssertEqual(game.continuationLevelID, 36)
     }
 
     func testPreferenceActionsPersistWithoutAViewLifecycleCallback() {

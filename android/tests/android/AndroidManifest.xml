@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="com.saleh.lumatangle.preview.tests">
+    <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="36" />
+    <application android:label="Luma Tangle Native QA"
+        android:debuggable="true"
+        android:allowBackup="false"
+        android:usesCleartextTraffic="false" />
+    <instrumentation
+        android:name="com.saleh.lumatangle.tests.LumaInstrumentation"
+        android:targetPackage="com.saleh.lumatangle.preview"
+        android:functionalTest="true"
+        android:handleProfiling="false" />
+</manifest>

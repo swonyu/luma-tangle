@@ -12,3 +12,5 @@ DerivedData/
 .DS_Store
 Evidence/
 QA/
+__pycache__/
+*.py[cod]

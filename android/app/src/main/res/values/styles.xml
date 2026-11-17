@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="AppTheme" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:fontFamily">sans</item>
+        <item name="android:colorAccent">#8FEFD3</item>
+        <item name="android:windowActionModeOverlay">true</item>
+        <item name="android:windowBackground">#07131D</item>
+        <item name="android:colorBackground">#07131D</item>
+        <item name="android:colorControlNormal">#B0C7D1</item>
+        <item name="android:textColorPrimary">#EDF7F7</item>
+        <item name="android:textColorSecondary">#B0C7D1</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowMinWidthMajor">90%</item>
+        <item name="android:windowMinWidthMinor">90%</item>
+    </style>
+</resources>

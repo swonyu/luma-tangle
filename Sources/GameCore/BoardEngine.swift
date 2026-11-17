@@ -5,7 +5,7 @@ public enum Direction: Int, CaseIterable, Codable, Hashable, Sendable {
 
     public var opposite: Direction { rotated(by: 2) }
     public func rotated(by steps: Int) -> Direction {
-        Direction(rawValue: ((rawValue + steps) % 4 + 4) % 4)!
+        Direction(rawValue: ((rawValue + steps % 4) % 4 + 4) % 4)!
     }
     public var spokenName: String { ["up", "right", "down", "left"][rawValue] }
 }
@@ -88,13 +88,14 @@ public struct Level: Identifiable, Codable, Equatable, Sendable {
         self.size = size; self.tiles = tiles; self.solution = solution
     }
 
+    var hasValidShape: Bool { size > 0 && tiles.count / size == size && tiles.count % size == 0 }
     public var stars: Int { tiles.filter(\.star).count }
     public var initialRotations: [Int] { tiles.map(\.rotation) }
     public func contains(_ cell: Cell) -> Bool { cell.row >= 0 && cell.col >= 0 && cell.row < size && cell.col < size }
     public func index(of cell: Cell) -> Int { cell.row * size + cell.col }
     public func cell(at index: Int) -> Cell { Cell(row: index / size, col: index % size) }
     public func tile(at cell: Cell) -> Tile? {
-        guard contains(cell), tiles.indices.contains(index(of: cell)) else { return nil }
+        guard hasValidShape, contains(cell), tiles.indices.contains(index(of: cell)) else { return nil }
         return tiles[index(of: cell)]
     }
 }
@@ -136,7 +137,7 @@ public enum BoardEngine {
         var segments: [BeamSegment] = []
         var goalReached = false
         var loopDetected = false
-        guard level.size > 0, level.tiles.count == level.size * level.size,
+        guard level.hasValidShape,
               rotations == nil || rotations?.count == level.tiles.count else {
             return TraceResult(litCells: [], collectedStars: [], goalReached: false, isSolved: false, segments: [], loopDetected: false)
         }
@@ -189,13 +190,13 @@ public enum BoardEngine {
 
     /// A linked group always moves by the same delta, retaining reachability from the authored solution.
     public static func rotated(level: Level, rotations: [Int], at cell: Cell, steps: Int = 1) -> [Int] {
-        guard rotations.count == level.tiles.count,
+        guard level.hasValidShape, rotations.count == level.tiles.count,
               let tile = level.tile(at: cell), tile.isRotatable else { return rotations }
         var result = rotations
         for i in level.tiles.indices {
             let candidate = level.tiles[i]
             if i == level.index(of: cell) || (tile.group != nil && candidate.group == tile.group && candidate.isRotatable) {
-                result[i] = ((result[i] + steps) % 4 + 4) % 4
+                result[i] = ((result[i] % 4 + steps % 4) % 4 + 4) % 4
             }
         }
         return result
@@ -204,7 +205,7 @@ public enum BoardEngine {
     /// Aligns one authored tile or linked group, preferring the current
     /// light path and its blocked outgoing neighbors.
     public static func hint(level: Level, rotations: [Int]) -> Hint? {
-        guard rotations.count == level.tiles.count,
+        guard level.hasValidShape, rotations.count == level.tiles.count,
               level.solution.count == level.tiles.count else { return nil }
         let light = trace(level: level, rotations: rotations)
         guard !light.isSolved else { return nil }
@@ -231,10 +232,28 @@ public enum BoardEngine {
             current.rotation = rotations[index]
             target.rotation = level.solution[index]
             if current.ports != target.ports {
-                let steps = ((level.solution[index] - rotations[index]) % 4 + 4) % 4
+                let steps = ((level.solution[index] % 4 - rotations[index] % 4) % 4 + 4) % 4
                 return Hint(cell: level.cell(at: index), steps: steps)
             }
         }
         return nil
+    }
+}
+
+/// Chooses an unfinished constellation without discarding an active replay.
+/// Completing a late chapter wraps back to any earlier unfinished puzzles.
+public enum JourneyNavigation {
+    public static func continueLevel(levels: [Level], selectedLevel: Int,
+                                     completed: Set<Int>, selectedIsSolved: Bool) -> Int? {
+        guard !levels.isEmpty else { return nil }
+        if let selected = levels.firstIndex(where: { $0.id == selectedLevel }) {
+            if !selectedIsSolved { return levels[selected].id }
+            for offset in 1...levels.count {
+                let level = levels[(selected + offset) % levels.count]
+                if !completed.contains(level.id) { return level.id }
+            }
+            return nil
+        }
+        return levels.first(where: { !completed.contains($0.id) })?.id
     }
 }

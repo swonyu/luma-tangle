@@ -231,6 +231,57 @@ final class BoardEngineTests: XCTestCase {
         }
     }
 
+    func testExtremeTurnCountsNormalizeWithoutOverflow() {
+        for steps in [Int.min, Int.min + 1, -5, -1, 0, 4, Int.max - 1, Int.max] {
+            let normalized = ((steps % 4) + 4) % 4
+            for direction in Direction.allCases {
+                XCTAssertEqual(direction.rotated(by: steps), direction.rotated(by: normalized))
+            }
+            let level = LevelCatalog.levels[27]
+            let cell = Cell(row: 3, col: 2)
+            XCTAssertEqual(BoardEngine.rotated(level: level, rotations: level.initialRotations, at: cell, steps: steps),
+                           BoardEngine.rotated(level: level, rotations: level.initialRotations, at: cell, steps: normalized))
+        }
+    }
+
+    func testExtremeRotationValuesTraceAndHintLikeNormalizedValues() {
+        var level = cornerBoard
+        let cell = Cell(row: 1, col: 1)
+        let index = level.index(of: cell)
+        for rotation in [Int.min, Int.min + 1, Int.max - 1, Int.max] {
+            var raw = level.initialRotations
+            raw[index] = rotation
+            var normalized = raw
+            normalized[index] = ((rotation % 4) + 4) % 4
+            let expected = BoardEngine.trace(level: level, rotations: normalized)
+            let actual = BoardEngine.trace(level: level, rotations: raw)
+            XCTAssertEqual(actual.segments, expected.segments)
+            XCTAssertEqual(actual.isSolved, expected.isSolved)
+            XCTAssertEqual(BoardEngine.hint(level: level, rotations: raw),
+                           BoardEngine.hint(level: level, rotations: normalized))
+            XCTAssertEqual(BoardEngine.rotated(level: level, rotations: raw, at: cell, steps: Int.max),
+                           BoardEngine.rotated(level: level, rotations: normalized, at: cell, steps: 3))
+        }
+        level.solution[index] = Int.min
+        XCTAssertNotNil(BoardEngine.hint(level: level, rotations: level.initialRotations.map { _ in Int.max }))
+    }
+
+    func testMalformedBoardDimensionsFailClosedForEveryEngineEntryPoint() {
+        for size in [0, -1, Int.min, Int.max] {
+            let level = Level(id: 999, chapter: 0, name: "Invalid", subtitle: "", size: size,
+                              tiles: [Tile(kind: .elbow)], solution: [0])
+            XCTAssertFalse(BoardEngine.trace(level: level).isSolved)
+            XCTAssertNil(BoardEngine.hint(level: level, rotations: [1]))
+            XCTAssertEqual(BoardEngine.rotated(level: level, rotations: [1], at: Cell(row: 0, col: 0)), [1])
+            XCTAssertNil(level.tile(at: Cell(row: Int.max - 1, col: Int.max - 1)))
+        }
+        var incomplete = cornerBoard
+        incomplete.tiles.removeLast()
+        XCTAssertNil(BoardEngine.hint(level: incomplete, rotations: incomplete.initialRotations))
+        XCTAssertEqual(BoardEngine.rotated(level: incomplete, rotations: incomplete.initialRotations,
+                                          at: Cell(row: 1, col: 1)), incomplete.initialRotations)
+    }
+
     func testTraceIsDeterministicAndBoundedAcrossTwoThousandStates() {
         var generator: UInt64 = 0x53544152
         let start = Date()

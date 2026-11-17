@@ -12,6 +12,19 @@ struct RootView: View {
             if game.playing { PuzzleView(showCollection: $collection, showSettings: $settings) }
             else { home }
         }
+        .safeAreaInset(edge: .top, spacing: 0) {
+            if game.recoveryWriteBlocked {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Saving is paused to keep unreadable progress safe.")
+                        .font(.footnote).fixedSize(horizontal: false, vertical: true)
+                    Button("Review saved progress") { settings = true }
+                        .frame(minHeight: 44).accessibilityIdentifier("reviewRecovery")
+                }.padding(.horizontal, 20).padding(.vertical, 8)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .foregroundStyle(Palette.cream).background(Palette.ink)
+                    .accessibilityIdentifier("recoveryWarning")
+            }
+        }
         .tint(Palette.mint)
         .sheet(isPresented: $collection) { CollectionView().environmentObject(game) }
         .sheet(isPresented: $settings) { SettingsView().environmentObject(game) }
@@ -38,10 +51,10 @@ struct RootView: View {
                 }
                 VStack(spacing: 12) {
                     Button {
-                        if game.trace.isSolved && game.level.id < game.levels.count { game.next() }
-                        else { game.open(game.saved.selectedLevel) }
+                        if let levelID = game.continuationLevelID { game.open(levelID) }
+                        else { collection = true }
                     } label: {
-                        HStack { Text(game.saved.completed.isEmpty && game.session.moves == 0 ? "Find your first light" : "Continue your journey"); Spacer(); Image(systemName: "arrow.right") }
+                        HStack { Text(game.continuationLevelID == nil ? "Explore your collection" : game.saved.completed.isEmpty && game.session.moves == 0 ? "Find your first light" : "Continue your journey"); Spacer(); Image(systemName: "arrow.right") }
                     }.buttonStyle(SoftButton(prominent: true)).accessibilityIdentifier("play")
                     Button { collection = true } label: {
                         HStack { Image(systemName: "square.grid.2x2"); Text("The collection"); Spacer(); Text("\(game.saved.completed.count) / 36").foregroundStyle(Palette.muted) }
@@ -127,7 +140,12 @@ struct SettingsView: View {
                 }
                 Section("Your journey") {
                     Text("\(game.saved.completed.count) of 36 constellations completed")
-                    if game.recoveredSave { Text("A damaged save could not be read. A fresh journey was started; the unreadable copy was retained locally.").foregroundStyle(Palette.cream) }
+                    if game.recoveredSave {
+                        Text(game.recoveryWriteBlocked
+                             ? "The unreadable progress is still untouched. The recovery archive could not keep another copy, so new play is not being saved. Reset all progress only when you are ready to erase the original and its recovery copies."
+                             : "A saved journey could not be read. Its original bytes were kept locally before starting fresh. Recovery copies stay here until you reset all progress.")
+                            .foregroundStyle(Palette.cream)
+                    }
                     Button("Reset all progress", role: .destructive) { reset = true }.accessibilityIdentifier("reset")
                 }
                 Section { Text("Luma Tangle · 1.0\nAn original puzzle collection for Saleh Alayed.").font(.footnote).foregroundStyle(Palette.muted) }
@@ -137,7 +155,7 @@ struct SettingsView: View {
                 .alert("Start a new journey?", isPresented: $reset) {
                     Button("Cancel", role: .cancel) { }.accessibilityIdentifier("resetCancel")
                     Button("Erase progress", role: .destructive) { game.resetProgress(); dismiss() }.accessibilityIdentifier("eraseProgress")
-                } message: { Text("This removes all saved puzzles, completions, and preferences from this device.") }
+                } message: { Text("This removes all saved puzzles, completions, preferences, and unreadable recovery copies from this device.") }
         }.tint(Palette.mint)
     }
 

@@ -1,5 +1,11 @@
-import SwiftUI
+import Foundation
+import Combine
+#if canImport(UIKit)
 import UIKit
+#endif
+#if SWIFT_PACKAGE
+import GameCore
+#endif
 
 struct PuzzleSession: Codable {
     var rotations: [Int]
@@ -25,12 +31,18 @@ final class GameModel: ObservableObject {
     @Published var message: String?
     @Published var highlighted: Cell?
     @Published var recoveredSave = false
+    @Published private(set) var recoveryWriteBlocked = false
     private let defaults: UserDefaults
     private let saveKey = "LumaTangle.save.v1"
+    private let recoveryKey = "LumaTangle.unreadableSave"
+    private let recoveryCopiesKey = "LumaTangle.unreadableSaveCopies"
+    static let recoveryArchiveLimit = 8
+    static let recoveryArchiveByteLimit = 8 * 1024 * 1024
     let levels = LevelCatalog.levels
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
+        saved = SavedGame()
         #if DEBUG
         if ProcessInfo.processInfo.arguments.contains("-ui-testing-reset") {
             defaults.removeObject(forKey: saveKey)
@@ -40,19 +52,23 @@ final class GameModel: ObservableObject {
             if let decoded = try? JSONDecoder().decode(SavedGame.self, from: data), decoded.version == 1 {
                 saved = decoded
             } else {
-                defaults.set(data, forKey: "LumaTangle.unreadableSave")
-                saved = SavedGame()
+                recoveryWriteBlocked = !preserveUnreadableSave(data)
                 recoveredSave = true
             }
-        } else { saved = SavedGame() }
+        }
         sanitize()
-        recoveredSave = defaults.data(forKey: "LumaTangle.unreadableSave") != nil
+        recoveredSave = recoveryWriteBlocked || defaults.data(forKey: recoveryKey) != nil
+            || !(defaults.array(forKey: recoveryCopiesKey) as? [Data] ?? []).isEmpty
     }
 
     var level: Level { levels.first { $0.id == saved.selectedLevel } ?? levels[0] }
     var session: PuzzleSession { saved.sessions[String(level.id)] ?? PuzzleSession(rotations: level.tiles.map(\.rotation)) }
     var trace: TraceResult { BoardEngine.trace(level: level, rotations: session.rotations) }
     var progress: Double { Double(saved.completed.count) / Double(levels.count) }
+    var continuationLevelID: Int? {
+        JourneyNavigation.continueLevel(levels: levels, selectedLevel: saved.selectedLevel,
+                                        completed: saved.completed, selectedIsSolved: trace.isSolved)
+    }
     var turnCountText: String { "\(session.moves) \(session.moves == 1 ? "turn" : "turns")" }
 
     func sanitize() {
@@ -97,9 +113,11 @@ final class GameModel: ObservableObject {
     func turn(_ cell: Cell, steps: Int = 1, hint: Bool = false) {
         guard !trace.isSolved, level.tile(at: cell)?.isRotatable == true else { return }
         var next = session
+        let rotations = BoardEngine.rotated(level: level, rotations: next.rotations, at: cell, steps: steps)
+        guard rotations != next.rotations else { return }
         next.history.append(next.rotations)
         if next.history.count > 300 { next.history.removeFirst() }
-        next.rotations = BoardEngine.rotated(level: level, rotations: next.rotations, at: cell, steps: steps)
+        next.rotations = rotations
         if next.moves < Int.max { next.moves += 1 }
         if hint && next.hints < Int.max { next.hints += 1 }
         saved.sessions[String(level.id)] = next
@@ -108,7 +126,7 @@ final class GameModel: ObservableObject {
         message = hint ? "A little nudge: row \(cell.row + 1), column \(cell.col + 1)\(linked) is aligned." : nil
         finishIfNeeded()
         if hint && !trace.isSolved, let message {
-            UIAccessibility.post(notification: .announcement, argument: message)
+            announce(message)
         }
         persist()
         feedback(success: trace.isSolved)
@@ -149,10 +167,37 @@ final class GameModel: ObservableObject {
             let key = String(level.id)
             saved.bestMoves[key] = min(saved.bestMoves[key] ?? Int.max, session.moves)
         }
-        UIAccessibility.post(notification: .announcement, argument: "Constellation complete. All stars lit.")
+        announce("Constellation complete. All stars lit.")
+    }
+
+    /// Preserve each distinct unreadable original before a fresh journey may replace it.
+    /// A full or invalid archive holds ordinary writes until the explicit reset action.
+    private func preserveUnreadableSave(_ data: Data) -> Bool {
+        let first = defaults.data(forKey: recoveryKey)
+        let storedCopies = defaults.object(forKey: recoveryCopiesKey)
+        guard storedCopies == nil || storedCopies is [Data] else { return false }
+        let copies = storedCopies as? [Data] ?? []
+        if first == data || copies.contains(data) { return true }
+        let count = (first == nil ? 0 : 1) + copies.count
+        guard count < Self.recoveryArchiveLimit, data.count <= Self.recoveryArchiveByteLimit else { return false }
+        var remaining = Self.recoveryArchiveByteLimit - data.count
+        for original in (first.map { [$0] } ?? []) + copies {
+            guard original.count <= remaining else { return false }
+            remaining -= original.count
+        }
+        if first == nil {
+            // A non-data value is unexpected metadata; do not erase it implicitly.
+            guard defaults.object(forKey: recoveryKey) == nil else { return false }
+            defaults.set(data, forKey: recoveryKey)
+            return defaults.data(forKey: recoveryKey) == data
+        }
+        let updated = copies + [data]
+        defaults.set(updated, forKey: recoveryCopiesKey)
+        return (defaults.array(forKey: recoveryCopiesKey) as? [Data]) == updated
     }
 
     func persist() {
+        guard !recoveryWriteBlocked else { return }
         if let data = try? JSONEncoder().encode(saved) { defaults.set(data, forKey: saveKey) }
     }
 
@@ -168,7 +213,9 @@ final class GameModel: ObservableObject {
 
     func resetProgress() {
         saved = SavedGame()
-        defaults.removeObject(forKey: "LumaTangle.unreadableSave")
+        defaults.removeObject(forKey: recoveryKey)
+        defaults.removeObject(forKey: recoveryCopiesKey)
+        recoveryWriteBlocked = false
         recoveredSave = false
         playing = false
         message = nil
@@ -176,9 +223,17 @@ final class GameModel: ObservableObject {
         persist()
     }
 
+    private func announce(_ message: String) {
+        #if canImport(UIKit)
+        UIAccessibility.post(notification: .announcement, argument: message)
+        #endif
+    }
+
     func feedback(success: Bool = false) {
         guard saved.haptics else { return }
+        #if canImport(UIKit)
         if success { UINotificationFeedbackGenerator().notificationOccurred(.success) }
         else { UIImpactFeedbackGenerator(style: .soft).impactOccurred(intensity: 0.6) }
+        #endif
     }
 }
