@@ -46,6 +46,14 @@ final class GameModel: ObservableObject {
         #if DEBUG
         if ProcessInfo.processInfo.arguments.contains("-ui-testing-reset") {
             defaults.removeObject(forKey: saveKey)
+            defaults.removeObject(forKey: recoveryKey)
+            defaults.removeObject(forKey: recoveryCopiesKey)
+            if ProcessInfo.processInfo.arguments.contains("-ui-testing-recovery-full") {
+                defaults.set(Data("QA retained original zero".utf8), forKey: recoveryKey)
+                defaults.set((1..<Self.recoveryArchiveLimit).map { Data("QA retained original \($0)".utf8) },
+                             forKey: recoveryCopiesKey)
+                defaults.set(Data("QA pending original remains protected".utf8), forKey: saveKey)
+            }
         }
         #endif
         if let data = defaults.data(forKey: saveKey) {

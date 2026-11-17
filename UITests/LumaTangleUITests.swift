@@ -182,6 +182,57 @@ final class LumaTangleUITests: XCTestCase {
         XCTAssertEqual(app.switches["contrast"].value as? String, "0")
     }
 
+    func testRecoveryWarningReviewCancelRelaunchAndExplicitReset() throws {
+        app.terminate()
+        app.launchArguments = ["-ui-testing-reset", "-ui-testing-recovery-full"]
+        app.launch()
+        let review = app.buttons["reviewRecovery"]
+        XCTAssertTrue(review.waitForExistence(timeout: 3))
+        XCTAssertTrue(review.isHittable)
+        capture("recovery-held-home")
+
+        func openReset() {
+            review.tap()
+            let reset = app.buttons["reset"]
+            for _ in 0..<12 where !reset.isHittable {
+                let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.75))
+                let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.35))
+                start.press(forDuration: 0.05, thenDragTo: end)
+            }
+            XCTAssertTrue(reset.isHittable)
+            reset.tap()
+            XCTAssertTrue(app.alerts.buttons.matching(identifier: "resetCancel").firstMatch.waitForExistence(timeout: 3))
+            let explanation = app.alerts.firstMatch.staticTexts.allElementsBoundByIndex.map(\.label).joined(separator: " ")
+            XCTAssertTrue(explanation.contains("recovery copies"))
+        }
+
+        openReset()
+        app.alerts.buttons.matching(identifier: "resetCancel").firstMatch.tap()
+        app.buttons["settingsDone"].tap()
+        XCTAssertTrue(review.exists, "Cancelling reset must leave the preservation hold visible")
+        app.terminate()
+        app.launchArguments = []
+        app.launch()
+        XCTAssertTrue(review.waitForExistence(timeout: 3), "An ordinary relaunch must retain the pending original and hold")
+        openReset()
+        app.alerts.buttons.matching(identifier: "eraseProgress").firstMatch.tap()
+        let cleared = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: review)
+        XCTAssertEqual(XCTWaiter.wait(for: [cleared], timeout: 3), .completed)
+        XCTAssertTrue(app.buttons["play"].isHittable)
+        app.buttons["play"].tap()
+        app.buttons["hint"].tap()
+        XCTAssertTrue(app.staticTexts["success"].waitForExistence(timeout: 3))
+        capture("recovery-reset-playable")
+    }
+
+    func testRecoveryFixtureRequiresExplicitResetFlag() throws {
+        app.terminate()
+        app.launchArguments = ["-ui-testing-recovery-full"]
+        app.launch()
+        XCTAssertTrue(app.buttons["play"].waitForExistence(timeout: 3))
+        XCTAssertFalse(app.buttons["reviewRecovery"].exists)
+    }
+
     func testLargeTextAndLandscape() throws {
         app.terminate()
         app.launchArguments = ["-ui-testing-reset", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
