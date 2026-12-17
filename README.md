@@ -44,11 +44,11 @@ With the existing Swift toolchain:
 swift test --jobs 2
 ```
 
-Android host verification uses an installed Java SDK and requires no downloads:
+The Android host tests need a JDK that can compile Java 17. They run without
+the Android SDK and produce no APK.
 
 ```sh
 python3 android/tools/build_sdk.py \
-  --sdk /path/to/android-sdk \
   --jdk /path/to/jdk \
   --output /path/to/new-isolated-output \
   --tests-only

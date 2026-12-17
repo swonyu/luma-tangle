@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build and verify the isolated Android preview with an already installed SDK.
+"""Run host JVM tests and optionally build an Android package.
 
 No downloads, license acceptance, device changes, or iOS tools. The output
 directory must be new. Release mode produces an unsigned APK, never a store
@@ -23,22 +23,28 @@ import zipfile
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--sdk', required=True, type=Path)
+    parser.add_argument('--sdk', type=Path, help='Android SDK root, required for APK builds.')
     parser.add_argument('--jdk', required=True, type=Path)
     parser.add_argument('--output', required=True, type=Path)
     parser.add_argument('--variant', choices=('debug', 'release'), default='debug')
-    parser.add_argument('--tests-only', action='store_true')
+    parser.add_argument('--tests-only', action='store_true',
+                        help='Run host JVM tests with the JDK alone and skip APK creation.')
     parser.add_argument('--debug-keystore', type=Path,
                         help='Existing local-preview keystore for compatible debug updates.')
     args = parser.parse_args()
     root = Path(__file__).resolve().parent.parent
-    sdk, jdk, out = args.sdk.resolve(), args.jdk.resolve(), args.output.resolve()
+    jdk, out = args.jdk.resolve(), args.output.resolve()
     if args.debug_keystore and (args.variant != 'debug' or not args.debug_keystore.is_file()):
         parser.error('--debug-keystore requires debug mode and an existing preview key.')
-    bt = sdk / 'build-tools' / '36.0.0'
-    jar = sdk / 'platforms' / 'android-36' / 'android.jar'
-    expected = [jdk / 'bin' / x for x in ('java', 'javac', 'keytool')]
+    sdk = None
+    expected = [jdk / 'bin' / x for x in ('java', 'javac')]
     if not args.tests_only:
+        if args.sdk is None:
+            parser.error('--sdk is required for APK builds.')
+        sdk = args.sdk.resolve()
+        bt = sdk / 'build-tools' / '36.0.0'
+        jar = sdk / 'platforms' / 'android-36' / 'android.jar'
+        expected.append(jdk / 'bin' / 'keytool')
         expected += [bt / x for x in ('aapt2', 'd8', 'zipalign', 'apksigner')] + [jar]
     missing = [str(p) for p in expected if not p.is_file()]
     if missing:
@@ -59,10 +65,11 @@ def main() -> int:
         return {str(p.relative_to(root)): hashlib.sha256(p.read_bytes()).hexdigest()
                 for p in source_files if p.is_file()}
     report = {'started_at_utc': datetime.datetime.now(datetime.timezone.utc).isoformat(),
-              'source_root': str(root), 'variant': args.variant,
-              'sdk': str(sdk), 'jdk': str(jdk), 'steps': [],
+              'source_root': str(root), 'variant': None if args.tests_only else args.variant,
+              'sdk': str(sdk) if sdk else None, 'jdk': str(jdk), 'steps': [],
               'source_before': inventory(), 'status': 'RUNNING',
-              'scope': 'Host JVM tests and Android package build; device acceptance is separate.'}
+              'scope': ('Host JVM tests only.' if args.tests_only else
+                        'Host JVM tests and Android package build; device acceptance is separate.')}
     report_path = out / 'build-evidence.json'
     def persist():
         report_path.write_text(json.dumps(report, indent=2) + '\n')

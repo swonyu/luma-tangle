@@ -15,7 +15,7 @@ let package = Package(
         // UIKit announcements/haptics remain iOS-only and require native acceptance.
         .target(name: "GameSession", dependencies: ["GameCore"], path: "App",
                 exclude: ["LumaTangleApp.swift", "RootView.swift", "PuzzleView.swift", "Theme.swift",
-                          "Assets.xcassets", "Info.plist", "Info 2.plist", "PrivacyInfo.xcprivacy"],
+                          "Assets.xcassets", "Info.plist", "PrivacyInfo.xcprivacy"],
                 sources: ["GameModel.swift"]),
         .testTarget(name: "GameSessionTests", dependencies: ["GameSession", "GameCore"],
                     path: "AppTests", sources: ["ProgressTests.swift"]),

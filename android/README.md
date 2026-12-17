@@ -44,7 +44,16 @@ the repository. Omitting it creates a new local key, which cannot update an
 installation signed with the previous key without reinstalling.
 
 `--variant release` produces an **unsigned APK**, not a store submission.
-`--tests-only` runs just the host suites. A conventional Gradle configuration is
+`--tests-only` runs just the host suites with the JDK. Omit `--sdk` for this
+mode. In `build-evidence.json`, the SDK and variant are null and there is no
+`apk` entry. The [host command](../README.md#host-verification-on-macos) runs
+from the repository root.
+
+To check both kinds of build evidence, set `JAVA_HOME` to the JDK and
+`ANDROID_HOME` to the SDK and run `python3 tests/test_build_sdk.py` from
+`android/`. The unsigned APK check is skipped if `ANDROID_HOME` is unset.
+
+A conventional Gradle configuration is
 also supplied with Android Gradle Plugin 8.13.2 and Gradle 8.13 compatibility;
 no Gradle wrapper or downloaded dependency cache is bundled. Validation through
 the SDK driver does not establish that the Gradle path has been run.
