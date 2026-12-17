@@ -5,9 +5,7 @@ Rotate channels to connect the source, illuminate every star, and reach the
 destination. All 36 authored constellations across four chapters remain open;
 hints, undo, restart, saved sessions and accessibility never depend on ads.
 
-This is a private development source checkpoint. It is not a released or fully
-accepted app. Private QA evidence, preview keys, credentials, build output and
-device state stay outside the repository. Original projects remain preserved.
+This repository contains development source. The game runs offline without service keys.
 
 ## Source layout
 
@@ -62,26 +60,8 @@ byte for byte. This establishes core behavior for those states, not native UI
 or physical-device parity. See `android/README.md` for package and instrumentation
 commands. Use fresh output folders and keep signing keys outside this repository.
 
-## Native iPhone build and remaining acceptance
+## Run on iPhone
 
-Open `LumenWeave.xcodeproj`; `project.yml` is its XcodeGen source. The current
-project targets iPhone on iOS 17 and later, in portrait and landscape, with signing
-unconfigured. Use the shared native coordinator's agreed slot before heavy work:
+Open [LumenWeave.xcodeproj](LumenWeave.xcodeproj) in Xcode. Choose the **LumenWeave** scheme and select an iPhone simulator running iOS 17 or later. The [project definition](project.yml) is included for XcodeGen.
 
-```sh
-scripts/with-ios-lock.sh xcodebuild \
-  -project LumenWeave.xcodeproj -scheme LumenWeave \
-  -destination 'generic/platform=iOS Simulator' \
-  -derivedDataPath /path/to/new-isolated-DerivedData \
-  CODE_SIGNING_ALLOWED=NO build
-```
-
-The wrapper never waits for or removes another owner's lock, bounds its own
-work and only cleans up verified owned resources. No native command is queued
-by this source checkout. Historical native accessibility failures, exact-current
-compact/large layout checks, device sound/haptics, VoiceOver/TalkBack, sustained
-performance and release-binary acceptance remain distinct from host tests.
-
-Publisher identity, approved public support/privacy destinations, name/rights,
-signing, distribution and store review remain with the release coordinator.
-No upload or publication is performed by these source changes.
+The app supports portrait and landscape. Earlier accessibility checks found issues. Current VoiceOver and TalkBack behavior, small and large layouts, haptics and sustained performance still need device testing.
